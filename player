@@ -1,0 +1,204 @@
+-- Delta Studio v3.1 – Executor Friendly (Fly Real)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ChatService = game:GetService("Chat")
+
+local player = Players.LocalPlayer
+while not player do task.wait() player = Players.LocalPlayer end
+
+-- ===== Command Handler =====
+local CommandHandler = {}
+CommandHandler.Commands = {}
+
+function CommandHandler:RegisterCommand(name, func)
+    self.Commands[name:lower()] = func
+end
+
+function CommandHandler:ExecuteCommand(player, commandLine)
+    if not commandLine or commandLine == "" then return end
+    if commandLine:sub(1,1) == ";" then commandLine = commandLine:sub(2) end
+
+    local args = {}
+    for word in string.gmatch(commandLine, "%S+") do
+        table.insert(args, word)
+    end
+    local commandName = table.remove(args, 1)
+    if not commandName then return end
+    commandName = commandName:lower()
+
+    local command = self.Commands[commandName]
+    if command then
+        local success, err = pcall(function()
+            command(player, args)
+        end)
+        if not success then warn("[Delta CMD] Erro: "..err) end
+    else
+        warn("[Delta CMD] Comando não encontrado: "..tostring(commandName))
+    end
+end
+
+-- ===== Funções Auxiliares =====
+local function getCharacter() return player.Character or player.CharacterAdded:Wait() end
+local function getHumanoid() return getCharacter():FindFirstChildOfClass("Humanoid") end
+local function getRootPart() return getCharacter():FindFirstChild("HumanoidRootPart") end
+
+-- ===== Comandos =====
+CommandHandler:RegisterCommand("say", function(_, args)
+    print(player.Name.." disse: "..table.concat(args," "))
+end)
+
+CommandHandler:RegisterCommand("chat", function(_, args)
+    local message = table.concat(args," ")
+    local char = getCharacter()
+    local head = char:FindFirstChild("Head")
+    if head then pcall(function() ChatService:Chat(head,message,Enum.ChatColor.White) end) end
+    print("[Delta CMD] Você falou: "..message)
+end)
+
+CommandHandler:RegisterCommand("tp", function(_, args)
+    local root = getRootPart()
+    if not root then return print("[Delta CMD] HumanoidRootPart não encontrado!") end
+    if #args == 1 then
+        local target = Players:FindFirstChild(args[1])
+        if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+            root.CFrame = target.Character.HumanoidRootPart.CFrame + Vector3.new(0,5,0)
+            print("[Delta CMD] Teleportado para "..target.Name)
+        else print("[Delta CMD] Jogador não encontrado!") end
+    elseif #args == 3 then
+        local x, y, z = tonumber(args[1]), tonumber(args[2]), tonumber(args[3])
+        if x and y and z then
+            root.CFrame = CFrame.new(x,y,z)
+            print("[Delta CMD] Teleportado para: "..x..","..y..","..z)
+        else print("[Delta CMD] Uso correto: tp jogador | tp x y z") end
+    else print("[Delta CMD] Uso correto: tp jogador | tp x y z") end
+end)
+
+CommandHandler:RegisterCommand("heal", function(_) 
+    local humanoid = getHumanoid()
+    if humanoid then humanoid.Health = humanoid.MaxHealth; print("[Delta CMD] Curado!") end
+end)
+
+CommandHandler:RegisterCommand("jump", function(_, args)
+    local value = tonumber(args[1]) or 50
+    local humanoid = getHumanoid()
+    if humanoid then humanoid.JumpPower = value; print("[Delta CMD] JumpPower "..value) end
+end)
+
+CommandHandler:RegisterCommand("speed", function(_, args)
+    local value = tonumber(args[1]) or 16
+    local humanoid = getHumanoid()
+    if humanoid then humanoid.WalkSpeed = value; print("[Delta CMD] WalkSpeed "..value) end
+end)
+
+CommandHandler:RegisterCommand("invisible", function(_)
+    local char = getCharacter()
+    for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.Transparency = 1 end end
+    print("[Delta CMD] Invisível")
+end)
+
+CommandHandler:RegisterCommand("visible", function(_)
+    local char = getCharacter()
+    for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.Transparency = 0 end end
+    print("[Delta CMD] Visível")
+end)
+
+-- ===== Fly Real =====
+local flyEnabled = false
+local flySpeed = 50
+local flyVelocity = Vector3.new(0,0,0)
+
+CommandHandler:RegisterCommand("fly", function(_)
+    flyEnabled = not flyEnabled
+    if flyEnabled then
+        print("[Delta CMD] Fly ativado")
+    else
+        print("[Delta CMD] Fly desativado")
+    end
+end)
+
+-- ===== Noclip =====
+local noclipActive = false
+CommandHandler:RegisterCommand("noclip", function()
+    noclipActive = not noclipActive
+    print("[Delta CMD] Noclip "..(noclipActive and "ativado" or "desativado"))
+end)
+
+-- ===== Reset =====
+CommandHandler:RegisterCommand("reset", function(_) player:LoadCharacter(); print("[Delta CMD] Personagem reiniciado!") end)
+
+-- ===== Barra de comando =====
+local PlayerGui = player:WaitForChild("PlayerGui")
+local ChatFrame = Instance.new("TextBox")
+ChatFrame.Size = UDim2.new(0,400,0,30)
+ChatFrame.Position = UDim2.new(0.5,-200,0.9,0)
+ChatFrame.PlaceholderText = "Digite ;comando..."
+ChatFrame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+ChatFrame.TextColor3 = Color3.fromRGB(255,255,255)
+ChatFrame.ClearTextOnFocus = false
+ChatFrame.Text = ""
+ChatFrame.Parent = PlayerGui
+ChatFrame.FocusLost:Connect(function(enterPressed)
+    if enterPressed and ChatFrame.Text ~= "" then
+        CommandHandler:ExecuteCommand(player, ChatFrame.Text)
+        ChatFrame.Text = ""
+    end
+end)
+
+-- ===== Controle de Fly e Noclip =====
+local char = getCharacter()
+local root = getRootPart()
+local humanoid = getHumanoid()
+
+local keys = {W=false,A=false,S=false,D=false,Space=false,Shift=false}
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.W then keys.W = true
+    elseif input.KeyCode == Enum.KeyCode.S then keys.S = true
+    elseif input.KeyCode == Enum.KeyCode.A then keys.A = true
+    elseif input.KeyCode == Enum.KeyCode.D then keys.D = true
+    elseif input.KeyCode == Enum.KeyCode.Space then keys.Space = true
+    elseif input.KeyCode == Enum.KeyCode.LeftShift then keys.Shift = true end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.W then keys.W = false
+    elseif input.KeyCode == Enum.KeyCode.S then keys.S = false
+    elseif input.KeyCode == Enum.KeyCode.A then keys.A = false
+    elseif input.KeyCode == Enum.KeyCode.D then keys.D = false
+    elseif input.KeyCode == Enum.KeyCode.Space then keys.Space = false
+    elseif input.KeyCode == Enum.KeyCode.LeftShift then keys.Shift = false end
+end)
+
+RunService.Stepped:Connect(function()
+    local char = getCharacter()
+    local root = getRootPart()
+    if not root then return end
+
+    -- Noclip
+    if noclipActive then
+        for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide = false end end
+    end
+
+    -- Fly
+    if flyEnabled then
+        local cam = workspace.CurrentCamera
+        local moveDir = Vector3.new(
+            (keys.D and 1 or 0) - (keys.A and 1 or 0),
+            0,
+            (keys.S and 1 or 0) - (keys.W and 1 or 0)
+        )
+        local direction = (cam.CFrame:VectorToWorldSpace(moveDir)).Unit
+        local velocity = direction * flySpeed
+        if keys.Space then velocity = velocity + Vector3.new(0,flySpeed,0) end
+        if keys.Shift then velocity = velocity - Vector3.new(0,flySpeed,0) end
+
+        root.Velocity = velocity
+        humanoid.PlatformStand = true
+    elseif humanoid then
+        humanoid.PlatformStand = false
+    end
+end)
+
+print("[Delta CMD] Delta Studio v3.1 carregado com Fly Real!")
